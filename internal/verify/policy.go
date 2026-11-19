@@ -10,6 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	attestpb "github.com/google/go-tpm-tools/proto/attest"
+
+	"github.com/davidcao20/gc-tee-base/internal/provision"
 )
 
 // Policy is what a relying party requires of verified evidence.
@@ -141,6 +143,27 @@ func (p *Policy) Evaluate(r *Result) []error {
 	}
 	if !c.SeparatorSeen {
 		fail("event log is missing the LaunchSeparator event (measurement may be incomplete)")
+	}
+
+	// On TDX the launcher extends the same commitment into RTMR[3], so the
+	// Intel-signed quote must agree with the Google-rooted PCR 13 claim: the
+	// register must equal exactly one extend of the commitment digest over
+	// its zero boot value. Anything else — still zero (commitment never
+	// extended), or further extends after launch — fails.
+	if r.TEE != nil && r.TEE.Kind == string(TEEKindTdx) && p.WorkloadCommitment != "" {
+		commitment, err := hex.DecodeString(p.WorkloadCommitment)
+		if err != nil {
+			fail("workloadCommitment is not valid hex: %v", err)
+		} else if len(r.TEE.RTMRs) <= 3 {
+			fail("TDX quote carries only %d RTMRs; cannot check the RTMR[3] workload binding", len(r.TEE.RTMRs))
+		} else {
+			want := provision.WorkloadRTMRValue(commitment)
+			if !strings.EqualFold(r.TEE.RTMRs[3], hex.EncodeToString(want[:])) {
+				fail("RTMR[3] is %s, expected %s (one extend of the workload commitment): "+
+					"the Intel-rooted workload binding does not match",
+					r.TEE.RTMRs[3], hex.EncodeToString(want[:]))
+			}
+		}
 	}
 	return violations
 }

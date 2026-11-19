@@ -566,6 +566,11 @@ func printHuman(result *verify.Result, policy *verify.Policy, violations []error
 	if c.Provisioned {
 		fmt.Printf("  workload commitment:   %s\n", c.WorkloadCommitment)
 		fmt.Printf("  launch separator seen: %v\n", c.SeparatorSeen)
+		if result.TEE != nil && result.TEE.Kind == string(verify.TEEKindTdx) {
+			// Whether the binding matches the policy commitment is enforced
+			// in Evaluate; this line shows where the claim sits in the quote.
+			fmt.Printf("  RTMR[3] binding:       Intel-rooted (one extend of the commitment digest)\n")
+		}
 	}
 
 	if bank, quoted := pinnedPCRs(result, policy); quoted != nil {

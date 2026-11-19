@@ -30,7 +30,7 @@ import (
 	"github.com/davidcao20/gc-tee-base/internal/spec"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if err := run(); err != nil {
@@ -176,9 +176,17 @@ func run() error {
 	commitment := provision.Commitment(plaintext)
 	log.Printf("accepted workload payload, commitment %x", commitment)
 
-	// Measure before anything about the workload can run.
+	// Measure before anything about the workload can run. On TDX the same
+	// commitment also goes into RTMR[3], so the Intel-signed quote carries
+	// the workload identity alongside the Google-rooted PCR 13 claim.
 	if err := measurer.MeasureCommitment(commitment); err != nil {
 		return err
+	}
+	if att.TEEKind() == attestor.TEETdx {
+		if err := attestor.ExtendWorkloadRTMR(commitment); err != nil {
+			return err
+		}
+		log.Printf("extended RTMR[3] with the workload commitment digest")
 	}
 	sealed, err := measurer.Seal()
 	if err != nil {

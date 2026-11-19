@@ -5,7 +5,7 @@
 
 buildGoModule {
   pname = "gc-tee-launcher";
-  version = "0.2.0";
+  version = "0.3.0";
 
   src = gcTeeSrc;
   subPackages = [ "cmd/launcher" ];
@@ -13,7 +13,7 @@ buildGoModule {
   # Update workflow: whenever go.mod/go.sum or the import graph change, set
   # this to lib.fakeHash, run `nix build .#launcher` (works on any system,
   # including macOS), and copy the "got: sha256-..." value from the error.
-  vendorHash = "sha256-foB+MAyIWi6fRwwZydwysMv6qh9xg+GUIkXsnUi/NPw=";
+  vendorHash = "sha256-b1Op0Ybhd0S5esR198ESYObhPsGt7LMNcrr7D8NjEHw=";
 
   env.CGO_ENABLED = "0";
 

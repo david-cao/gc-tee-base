@@ -23,11 +23,12 @@ allowed to receive.
 │  1. serve evidence on :8080              │◄──┤  2. verify: Google CA, quote,│
 │     (TDX/SNP quote binds nonce+AK+key)   │   │     boot log, PCR pins,      │
 │  2. decrypt payload, latch first valid   │◄──┤     SNP report → AMD roots,  │
-│  3. extend PCR 13 with sha256(payload)   │   │     PCR 13 == 0              │
-│  4. pull image, start container          │   │  3. encrypt payload to the   │
-│  5. keep serving evidence                │   │     attested key, POST it    │
-└──────────────────────────────────────────┘   │ stage 2: verify (later)      │
-                                               │  commitment == sha256(payload)│
+│  3. extend PCR 13 with sha256(payload)   │   │     PCR 13 == 0, RTMR[3] == 0│
+│     (TDX: also extend RTMR[3] with it)   │   │  3. encrypt payload to the   │
+│  4. pull image, start container          │   │     attested key, POST it    │
+│  5. keep serving evidence                │   │ stage 2: verify (later)      │
+└──────────────────────────────────────────┘   │  commitment == sha256(payload)│
+                                               │  TDX: RTMR[3] carries it too │
                                                └──────────────────────────────┘
 ```
 
@@ -55,7 +56,8 @@ SHA-512( "gc-tee-base/provision/v1" ‖ nonce ‖ AK-pubkey ‖ HPKE-pubkey )
 the guest and signed by the hardware (the Intel TDX module's quoting
 chain, or the AMD Secure Processor). The
 verifier checks the whole chain (see the next section), checks that
-**PCR 13 is still zero** (nothing was ever measured on this boot), and
+**PCR 13 is still zero** (nothing was ever measured on this boot — and on
+TDX that RTMR[3], the userspace register, is still zero too), and
 evaluates the platform half of the policy.
 
 **Encrypted delivery.** Only if everything passes, the provisioner
@@ -71,18 +73,26 @@ payload wins, everything after (or malformed) is rejected.
 salt, so the hash reveals nothing brute-forceable) — seals the event log,
 and only then pulls the image by digest and starts the container.
 Measure-before-launch is structural: the runtime refuses to start a
-container without the token that sealing returns. The provisioner gets a
-**receipt** (commitment + payload copy) — private, since it contains the
-payload.
+container without the token that sealing returns. On TDX the launcher
+additionally extends **RTMR[3]** (zero at boot, reserved for userspace)
+with a domain-separated digest of the same commitment,
+`sha384("gc-tee-base/rtmr3/v1\0" ‖ commitment)`, so the workload identity
+also rides inside the Intel-signed quote — not only in the Google-rooted
+vTPM. The provisioner gets a **receipt** (commitment + payload copy) —
+private, since it contains the payload.
 
 **Stage 2 — verify the running machine.** Anyone can challenge the VM
 again at any time (a fresh nonce each time; the evidence server outlives
 one-shot workloads). The quote now covers a nonzero PCR 13; replaying the
 event log yields the commitment. The receipt holder checks it equals
 `sha256` of the payload they sent — proving *their exact workload* is what
-was measured on that machine. Third parties see everything else (platform,
-base image, that *some* committed payload runs) but learn nothing about
-the workload itself.
+was measured on that machine. On TDX the verifier also recomputes the
+expected RTMR[3] from the commitment alone (one extend over the zero
+register) and requires the Intel-signed quote to match: the Google-rooted
+and Intel-rooted claims must agree, and a register that is still zero or
+was extended again after launch fails. Third parties see everything else
+(platform, base image, that *some* committed payload runs) but learn
+nothing about the workload itself.
 
 Lifecycle: the HPKE key, the latch, and PCR 13 all reset on reboot (PCRs
 are volatile; the key is in memory) — a rebooted VM is a *fresh* machine
@@ -133,8 +143,10 @@ through the RTMRs, as a measured-boot delegation chain: Google's firmware
 (measured as `MRTD`) extends RTMR[0] with its configuration and RTMR[1]
 with what it loads — including the authentihash of your UKI — and then
 the systemd-stub *inside your UKI* (measured into RTMR[1]) extends
-RTMR[2] with the sections it is about to execute. Each measuring agent is
-measured by the previous one; only the first link is measured by silicon.
+RTMR[2] with the sections it is about to execute — and the launcher
+*inside those sections* (measured into RTMR[2]) extends RTMR[3] with the
+workload commitment. Each measuring agent is measured by the previous
+one; only the first link is measured by silicon.
 
 **Where the hardware guarantee ends.** Be precise about what Intel
 enforces: the TDX module attests that *a TD whose initial contents
@@ -171,10 +183,13 @@ vTPM's attestation key, and the certificate names the exact GCE instance
 — something neither hardware quote carries. The AK signs the PCR quotes;
 the boot log and event log replay against them. On SNP this chain carries
 all software identity (PCR 4/11 base image, PCR 13 commitment). On TDX it
-contributes the instance identity, PCR 11 corroboration, and PCR 13 — the
-workload commitment still rides the vTPM today (moving it into the
-userspace-extendable RTMR[3] would put the workload, too, under the Intel
-root; it is the natural next step).
+contributes the instance identity and PCR 11/13 corroboration — the
+workload commitment itself rides under *both* roots, because the launcher
+extends it into the userspace register RTMR[3] as well, and the verifier
+requires the two claims to agree. (The RTMR[3] claim inherits the
+firmware condition above, with one more link: its truthfulness also rests
+on the launcher that issued the extend — which is exactly what RTMR[1]/[2]
+pin.)
 
 **Where the vTPM actually runs — documented versus inferred.** Google
 does not document the vTPM's placement. What is documented:
@@ -213,7 +228,7 @@ What that means per adversary — the honest TCB statement:
 | Network attacker, other cloud tenants | Vendor-rooted quote + HPKE: can't forge evidence, can't read payloads. |
 | Anyone with GCE project/console access | Nothing to see: no workload config in metadata, evidence reveals only a salted hash. |
 | Google's hypervisor reading guest memory | TDX/SNP memory encryption (debug forbidden), proven by the vendor-signed quote. |
-| Google forging the *software identity* story | **TDX: reduced to the firmware condition** — the base image is pinned by Intel-signed RTMRs, whose truthfulness rests on the one binary the silicon measures (see "Where the hardware guarantee ends"): a lie requires either a changed `MRTD` (fails closed) or a backdoor in the published fleet-wide firmware (non-targetable, attributable). The vTPM still carries the PCR 13 commitment, until it moves to RTMR[3]; PCR 11 cross-checks RTMR[2] through an independent (also Google-run) path. **SNP: not stopped** — the vTPM is Google software outside the launch measurement, carries all software identity, and can lie per-VM without artifact or trace. |
+| Google forging the *software identity* story | **TDX: reduced to the firmware condition** — the base image is pinned by Intel-signed RTMRs, whose truthfulness rests on the one binary the silicon measures (see "Where the hardware guarantee ends"): a lie requires either a changed `MRTD` (fails closed) or a backdoor in the published fleet-wide firmware (non-targetable, attributable). The workload commitment rides under both roots (PCR 13 and RTMR[3], required to agree); PCR 11 cross-checks RTMR[2] through an independent (also Google-run) path. **SNP: not stopped** — the vTPM is Google software outside the launch measurement, carries all software identity, and can lie per-VM without artifact or trace. |
 
 The general ladder, useful for writing the claim down precisely: (1)
 trusting an *unmeasured, mutable Google service* — the SNP-era vTPM:
@@ -325,10 +340,14 @@ go run ./cmd/verifier verify -host <VM_IP>:8080 \
 ```
 
 Exit code 0 = pass; violations are listed with quoted-vs-expected values.
-`-json` gives machine-readable output. Third parties without the receipt
-can still verify everything up to the commitment — platform, hardware
-report, base image — and see *that* a committed payload runs; pass
-`-commitment HEX` if you choose to share the commitment itself. For
+`-json` gives machine-readable output. On TDX this includes the RTMR[3]
+binding: the commitment (from the receipt or `-commitment`) is enough to
+recompute the expected register value, so the Intel-rooted workload claim
+is checked automatically — no payload knowledge, no extra flag. Third
+parties without the receipt can still verify everything up to the
+commitment — platform, hardware report, base image — and see *that* a
+committed payload runs; pass `-commitment HEX` if you choose to share the
+commitment itself. For
 auditable/offline flows, split it:
 
 ```bash
@@ -353,8 +372,9 @@ open to image digest, args, and env — was measured by this exact base layer
 instance, before the workload started; the VM runs under genuine Intel
 TDX or AMD SEV-SNP (hardware-signed quote, debug forbidden) on Google's
 endorsed firmware — on TDX with the base image additionally pinned by the
-Intel-signed RTMRs; and the payload was encrypted so that only that
-verified VM could read it.
+Intel-signed RTMRs and the same commitment carried in RTMR[3], so the
+workload claim holds under the Intel root as well; and the payload was
+encrypted so that only that verified VM could read it.
 
 Does not prove: workload behavior after launch; that the *container image
 contents* behind the pinned digest are what you think (pin digests you
@@ -403,8 +423,6 @@ comes from the file, commitment-measured the same way).
 
 ## Phase 3 ideas
 
-- Measure the workload commitment into RTMR[3] (userspace register), so
-  the workload — not just the base image — sits under the Intel root.
 - Reconstruct RTMR[0]/[1] from the CCEL
   (`/sys/firmware/acpi/tables/data/CCEL`) and check their cross-boot
   stability; today only RTMR[2] is predicted and pinned.

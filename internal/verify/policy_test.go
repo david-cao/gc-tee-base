@@ -115,6 +115,69 @@ func TestEvaluateBase(t *testing.T) {
 	}
 }
 
+// On TDX the commitment claim must hold under both roots: Evaluate requires
+// RTMR[3] to equal exactly one extend of the commitment digest over zero.
+// (tdxResult, in tdx_test.go, carries the correct RTMR[3].)
+func TestRTMR3WorkloadBinding(t *testing.T) {
+	p := Policy{WorkloadCommitment: testCommitmentHex}
+
+	if violations := p.Evaluate(tdxResult()); len(violations) != 0 {
+		t.Errorf("correct RTMR[3] rejected: %v", violations)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*Result)
+	}{
+		{"RTMR[3] still zero (commitment never extended)", func(r *Result) {
+			r.TEE.RTMRs[3] = strings.Repeat("00", 48)
+		}},
+		{"RTMR[3] extended further after launch", func(r *Result) {
+			r.TEE.RTMRs[3] = strings.Repeat("ee", 48)
+		}},
+		{"quote missing RTMR[3]", func(r *Result) {
+			r.TEE.RTMRs = r.TEE.RTMRs[:3]
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tdxResult()
+			tc.mutate(r)
+			if violations := p.Evaluate(r); len(violations) == 0 {
+				t.Error("expected a violation, policy passed")
+			}
+		})
+	}
+
+	// SNP evidence has no RTMRs; the binding check must not apply.
+	if violations := p.Evaluate(passingResult()); len(violations) != 0 {
+		t.Errorf("SNP result rejected by the RTMR binding check: %v", violations)
+	}
+}
+
+func TestCheckUnprovisionedTDXRTMR3(t *testing.T) {
+	r := tdxResult()
+	r.Claims = &Claims{Provisioned: false}
+	r.PCRs = map[string]map[int][]byte{"sha256": {13: make([]byte, 32)}}
+
+	// Fresh TDX VM: RTMR[3] at its zero boot value.
+	provisionedRTMR3 := r.TEE.RTMRs[3]
+	r.TEE.RTMRs[3] = strings.Repeat("00", 48)
+	if err := r.CheckUnprovisioned(); err != nil {
+		t.Errorf("fresh TDX VM rejected: %v", err)
+	}
+
+	r.TEE.RTMRs[3] = provisionedRTMR3
+	if err := r.CheckUnprovisioned(); err == nil {
+		t.Error("nonzero RTMR[3] accepted as unprovisioned")
+	}
+
+	r.TEE.RTMRs = r.TEE.RTMRs[:3]
+	if err := r.CheckUnprovisioned(); err == nil {
+		t.Error("TDX quote without RTMR[3] accepted as unprovisioned")
+	}
+}
+
 func TestCheckUnprovisioned(t *testing.T) {
 	r := passingResult()
 	r.Claims = &Claims{Provisioned: false}

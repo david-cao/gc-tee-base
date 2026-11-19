@@ -11,7 +11,8 @@ This image is the *content* half of the trust chain (see "How trust is
 rooted" in the [root README](../README.md)): PCR 4/11 identify the exact
 launcher binary — the process that holds the per-boot HPKE decryption key,
 accepts the encrypted workload payload, and measures its commitment into
-PCR 13. Trusting a payload delivery therefore reduces to trusting these
+PCR 13 (and, on TDX, into the Intel-signed RTMR[3]). Trusting a payload
+delivery therefore reduces to trusting these
 two PCR values, which anyone can re-derive from this reproducible build.
 `/` is tmpfs; `/var` is writable ext4 for containerd state (outside the
 measurement by design: workload integrity is anchored by the commitment
@@ -190,11 +191,33 @@ change needed) on a fresh TDX VM (c3-standard-4, us-central1-a):
   and PCR 5's GPT/boot-variable events may be instance-specific) —
   reconstructing it needs the CCEL
   (`/sys/firmware/acpi/tables/data/CCEL`); not needed for image pinning
-  since RTMR[2] covers the full UKI contents. RTMR[3] is zero (userspace
-  register — a future home for the workload commitment).
+  since RTMR[2] covers the full UKI contents. RTMR[3] was zero (userspace
+  register) — launcher 0.3.0 now extends it with the workload commitment.
 - Observed MRTD (Google TD firmware, c3-standard-4, 2026-10-07):
   `c1ee9c16e3afc506cfe042c5b846a368528f3b37618eafb27469bc114cf914e9222c91618470e7f2b28ac360968270a5`
   (pin via `hardware.tdx.mrTd` after checking Google's signed endorsement).
 - E2E: `verifier provision` (Intel chain + REPORT_DATA transcript binding
   + RTMR[2]/PCR pins) → workload ran → post-exit `verify -receipt` →
   POLICY: PASS; wrong RTMR[2] pin → FAIL.
+
+### RTMR[3] workload-commitment binding (2026-10-12)
+
+Validated end-to-end against `gc-tee-base-dev-20261012-151623` (launcher
+0.3.0, first image to extend RTMR[3]) on a fresh TDX VM (c3-standard-4,
+us-central1-a):
+
+- **The kernel RTMR-extend interface works on GCE.** The image's kernel
+  (6.18.54 from the nixpkgs pin) exposes
+  `/sys/class/misc/tdx_guest/measurements/rtmr3:sha384` (interface added
+  in Linux 6.16); `go-tdx-guest/rtmr.ExtendDigest` succeeded with no image
+  changes beyond the launcher itself.
+- Stage 1 on the fresh VM: RTMR[3] = 0 confirmed alongside PCR 13 = 0;
+  RTMR[2] again matched the offline UKI-fold prediction for the new image;
+  MRTD unchanged from the 2026-10-07 calibration (same Google firmware).
+- Post-launch `verify -receipt` → POLICY: PASS, with the quoted RTMR[3]
+  equal to `sha384(zeros48 ‖ sha384("gc-tee-base/rtmr3/v1\0" ‖
+  commitment))` — recomputed independently outside the verifier,
+  bit-for-bit.
+- Negative paths: a wrong `-commitment` FAILs on *both* roots (PCR 13 CEL
+  claim and the RTMR[3] binding, each reported separately); a second
+  `provision` is refused ("already provisioned").

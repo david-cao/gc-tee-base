@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	tdxverify "github.com/google/go-tdx-guest/verify"
 
 	attestpb "github.com/google/go-tpm-tools/proto/attest"
+
+	"github.com/davidcao20/gc-tee-base/internal/provision"
 )
 
 // cannedQuote returns go-tdx-guest's test fixture: a real Intel-signed TDX
@@ -97,6 +100,10 @@ func TestTDXExpiredChainRejected(t *testing.T) {
 }
 
 func tdxResult() *Result {
+	// RTMR[3] carries one extend of the test commitment, as a provisioned
+	// TDX launcher produces (Evaluate requires it to match the claim).
+	commitment, _ := hex.DecodeString(testCommitmentHex)
+	rtmr3 := provision.WorkloadRTMRValue(commitment)
 	r := passingResult()
 	r.TEE = &TEEResult{
 		Kind:        string(TEEKindTdx),
@@ -105,7 +112,7 @@ func tdxResult() *Result {
 			strings.Repeat("00", 48),
 			strings.Repeat("11", 48),
 			strings.Repeat("22", 48),
-			strings.Repeat("33", 48),
+			hex.EncodeToString(rtmr3[:]),
 		},
 		ReportDataBound: true,
 	}

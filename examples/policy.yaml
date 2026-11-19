@@ -41,7 +41,10 @@ hardware:
     # mrTd: <96 hex chars>
     # Optional: pin RTMRs. RTMR[2] is the Intel-rooted pin of the exact
     # base image (UKI section fold, sha384) — normally filled from the
-    # build via -expected rather than written here.
+    # build via -expected rather than written here. Do NOT pin RTMR[3]:
+    # it carries the workload commitment (extended by the launcher) and
+    # `verifier verify` recomputes and checks it from the commitment
+    # automatically.
     # rtmrs:
     #   2: <96 hex chars>
   # For SEV-SNP instances instead:

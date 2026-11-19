@@ -10,6 +10,7 @@ import (
 	"crypto"
 	"crypto/x509"
 	"fmt"
+	"strings"
 
 	sevverify "github.com/google/go-sev-guest/verify"
 	tdxverify "github.com/google/go-tdx-guest/verify"
@@ -136,6 +137,16 @@ func (r *Result) CheckUnprovisioned() error {
 				return fmt.Errorf("PCR 13 (%s bank) is nonzero (%x): something was measured on this VM already",
 					bank, digest)
 			}
+		}
+	}
+	// TDX: RTMR[3] (the userspace register our launcher extends with the
+	// workload commitment) must still be at its zero boot value.
+	if r.TEE != nil && r.TEE.Kind == string(TEEKindTdx) {
+		if len(r.TEE.RTMRs) <= 3 {
+			return fmt.Errorf("TDX quote carries only %d RTMRs; cannot confirm RTMR[3] is untouched", len(r.TEE.RTMRs))
+		}
+		if strings.Trim(r.TEE.RTMRs[3], "0") != "" {
+			return fmt.Errorf("RTMR[3] is nonzero (%s): something was extended on this VM already", r.TEE.RTMRs[3])
 		}
 	}
 	return nil
