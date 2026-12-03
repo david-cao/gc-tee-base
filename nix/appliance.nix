@@ -96,9 +96,9 @@ in
   # NixOS's host firewall is on by default and would silently drop evidence
   # requests. Open the attestation port (evidence is public-verifiable; GCE
   # firewall rules still govern reachability). If tee-attest-addr moves the
-  # server off :8080, this list must follow — the port is baked into the
+  # server off :17890, this list must follow — the port is baked into the
   # measured image on purpose.
-  networking.firewall.allowedTCPPorts = [ 8080 ];
+  networking.firewall.allowedTCPPorts = [ 17890 ];
 
   ### Freeze PCR 11 at the stub-measured value. NixOS defaults already leave
   ### the pcrphase units disabled; disabling the tpm2 wiring and suppressing
@@ -140,7 +140,7 @@ in
     requires = [ "containerd.service" ];
     serviceConfig = {
       # The launcher boots in provisioning mode: per-boot HPKE key, evidence
-      # on :8080, workload delivered encrypted via POST /v1/workload (never
+      # on :17890, workload delivered encrypted via POST /v1/workload (never
       # via metadata; only tee-attest-addr is read). -linger keeps evidence
       # verifiable after a one-shot workload exits. Restart= covers launcher
       # failures only — a restart discards the key, invalidating any evidence

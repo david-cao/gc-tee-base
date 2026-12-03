@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Boot a fresh gc-tee-base Confidential VM in provisioning mode. The VM
 # carries NO workload configuration: the measured launcher generates a
-# per-boot encryption key, serves attestation evidence on :8080, and waits.
+# per-boot encryption key, serves attestation evidence on :17890, and waits.
 # Deliver the workload with:
 #
-#   go run ./cmd/verifier provision -host <IP>:8080 \
+#   go run ./cmd/verifier provision -host <IP>:17890 \
 #     -policy policy.yaml -payload payload.yaml \
 #     -expected build-artifacts/<IMAGE>/expected-measurements.json
 #
@@ -15,8 +15,8 @@
 #     -z  zone                         (default: us-central1-a)
 #     -t  TDX | SEV_SNP | SEV          (default: TDX)
 #
-# Evidence port: open tcp:8080 to your verifier, e.g.
-#   gcloud compute firewall-rules create allow-attestation --allow tcp:8080
+# Evidence port: open tcp:17890 to your verifier, e.g.
+#   gcloud compute firewall-rules create allow-attestation --allow tcp:17890
 set -euo pipefail
 
 IMAGE="" NAME="" ZONE=us-central1-a TECH=TDX
@@ -58,6 +58,6 @@ echo
 echo "=== instance up (provisioning mode) ==="
 echo "name: $NAME   ip: $IP"
 echo "serial console: gcloud compute instances get-serial-port-output $NAME --zone $ZONE"
-echo "provision:      go run ./cmd/verifier provision -host ${IP}:8080 \\"
+echo "provision:      go run ./cmd/verifier provision -host ${IP}:17890 \\"
 echo "                  -policy policy.yaml -payload payload.yaml \\"
 echo "                  -expected build-artifacts/${IMAGE}/expected-measurements.json"

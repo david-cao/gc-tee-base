@@ -44,7 +44,7 @@ Steps:
    `deploy/create-instance.sh -i <image> -w <workload@sha256:...>`.
 2. Watch `gcloud compute instances get-serial-port-output <name>`: UKI boot,
    verity root mount, DHCP lease (MTU 1460), containerd start, launcher
-   pulling and serving on :8080.
+   pulling and serving on :17890.
 3. On the serial console (root autologin):
    `tpm2_pcrread sha256:0,4,7,11,12,13` and compare PCR 4/11 with both
    candidates in `expected-measurements.json` (`notes` field). Copy
@@ -55,7 +55,7 @@ Steps:
 4. If `uki-only` is the correct PCR 4 variant, re-run
    `predict-measurements -pcr4-variant uki-only ...` and record the result
    here.
-5. `verifier verify -host <ip>:8080 -policy <policy> -expected
+5. `verifier verify -host <ip>:17890 -policy <policy> -expected
    <expected-measurements.json>` → PASS. Rebuild the image with any change
    and confirm the old expected-measurements now FAIL against the new image.
 6. Rebuild `-p prod` and re-validate via the verifier alone (no console).

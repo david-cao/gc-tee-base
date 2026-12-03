@@ -14,6 +14,6 @@ env:
 # Always | OnFailure | Never (default Never)
 restartPolicy: Never
 
-# Where the attestation evidence server listens (default 0.0.0.0:8080).
+# Where the attestation evidence server listens (default 0.0.0.0:17890).
 # Evidence is public-verifiable; still remember GCE firewall rules apply.
-attestAddr: 0.0.0.0:8080
+attestAddr: 0.0.0.0:17890

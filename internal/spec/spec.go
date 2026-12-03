@@ -22,7 +22,7 @@ const (
 
 // DefaultAttestAddr is where the attestation evidence server listens if the
 // spec does not say otherwise.
-const DefaultAttestAddr = "0.0.0.0:8080"
+const DefaultAttestAddr = "0.0.0.0:17890"
 
 // LaunchSpec describes the workload container and how to run it. Everything
 // here except AttestAddr is measured into the vTPM before launch.

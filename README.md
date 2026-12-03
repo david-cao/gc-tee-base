@@ -20,7 +20,7 @@ allowed to receive.
 │ measured NixOS image                     │   │ verifier                     │
 │  UKI+dm-verity  → PCR 4/11               │   │ stage 1: provision           │
 │ launcher (root), per-boot HPKE key       │   │  1. nonce → GET /attestation │
-│  1. serve evidence on :8080              │◄──┤  2. verify: Google CA, quote,│
+│  1. serve evidence on :17890             │◄──┤  2. verify: Google CA, quote,│
 │     (TDX/SNP quote binds nonce+AK+key)   │   │     boot log, PCR pins,      │
 │  2. decrypt payload, latch first valid   │◄──┤     SNP report → AMD roots,  │
 │  3. extend PCR 13 with sha256(payload)   │   │     PCR 13 == 0, RTMR[3] == 0│
@@ -281,7 +281,7 @@ trust chain per the previous section):
 
 ```bash
 deploy/create-instance.sh -i <image-name-from-step-1>
-gcloud compute firewall-rules create allow-attestation --allow tcp:8080  # once per project
+gcloud compute firewall-rules create allow-attestation --allow tcp:17890  # once per project
 ```
 
 Describe your workload in a payload file (see
@@ -300,7 +300,7 @@ restartPolicy: Never            # optional
 Then provision — one command, from anywhere:
 
 ```bash
-go run ./cmd/verifier provision -host <VM_IP>:8080 \
+go run ./cmd/verifier provision -host <VM_IP>:17890 \
   -policy examples/policy.yaml \
   -payload payload.yaml \
   -expected build-artifacts/<image-name>/expected-measurements.json
@@ -323,7 +323,7 @@ Notes on the flow:
   launcher restart discards it — old evidence and old ciphertexts become
   useless, and the VM waits fresh for provisioning again (nothing latches
   across boots).
-- First valid payload wins. Anyone who can reach :8080 could race you for a
+- First valid payload wins. Anyone who can reach :17890 could race you for a
   *fresh* VM (they cannot read or replace your payload once accepted), so
   keep the firewall scoped to your verifier if that matters.
 - A second `POST /v1/workload` is rejected; garbage posts don't latch.
@@ -333,7 +333,7 @@ Notes on the flow:
 Whoever holds the receipt (or just the commitment) can verify:
 
 ```bash
-go run ./cmd/verifier verify -host <VM_IP>:8080 \
+go run ./cmd/verifier verify -host <VM_IP>:17890 \
   -policy examples/policy.yaml \
   -receipt receipt.json \
   -expected build-artifacts/<image-name>/expected-measurements.json
@@ -352,7 +352,7 @@ auditable/offline flows, split it:
 
 ```bash
 go run ./cmd/verifier nonce                                     # challenge
-go run ./cmd/verifier fetch -host <IP>:8080 -nonce N -out e.json # collect
+go run ./cmd/verifier fetch -host <IP>:17890 -nonce N -out e.json # collect
 go run ./cmd/verifier verify -evidence e.json -nonce N -policy p.yaml -receipt receipt.json
 ```
 

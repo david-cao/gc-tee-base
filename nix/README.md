@@ -92,7 +92,7 @@ Steps:
    provisioning mode).
 2. Watch `gcloud compute instances get-serial-port-output <name>`: UKI
    boot, `/dev/mapper/usr` active, DHCP lease with MTU 1460, containerd up,
-   launcher serving on :8080 and waiting for an encrypted payload
+   launcher serving on :17890 and waiting for an encrypted payload
    (`hardware report device: sev-snp` in its log).
 3. On the serial console (root autologin): confirm `usrhash=` in
    `/proc/cmdline` and `/nix/store` read-only;
@@ -102,9 +102,9 @@ Steps:
    event-level debugging. Confirm PCR 13 is zero pre-provisioning.
 4. If `uki-only` is the correct PCR 4 variant, re-run
    `predict-measurements -pcr4-variant uki-only ...` and record it below.
-5. `verifier provision -host <ip>:8080 -policy <policy> -payload
+5. `verifier provision -host <ip>:17890 -policy <policy> -payload
    <payload.yaml> -expected <expected-measurements.json>` → provisions;
-   then `verifier verify -host <ip>:8080 -policy <policy> -receipt
+   then `verifier verify -host <ip>:17890 -policy <policy> -receipt
    receipt.json -expected ...` → PASS; rebuild the image with any change
    and confirm the old expected values now FAIL.
 6. Rebuild `-p prod` and re-validate via the verifier alone (no console).
